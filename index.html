@@ -299,16 +299,29 @@ const centsStr = c => (c==null) ? "" : (c/100).toFixed(2);
 
 /* ===================== PDF page -> clean lines ===================== */
 function pageLines(content){
-  const items = content.items.filter(it => it.str && it.str.trim() !== "");
+  // Some PDFs (e.g. Blacksmith) emit one text item per glyph. Keep every item
+  // (including the explicit " " separators pdf.js produces) and rebuild words by
+  // the x-gap between items: glyphs within a word tile exactly (gap ~0), word
+  // boundaries show a real gap. Joining blindly with spaces would turn
+  // "Blacksmith" into "B l a c k s m i t h".
+  const items = content.items.filter(it => it.str && it.str.length);
   const buckets = [];
   items.forEach(it => {
     const x = it.transform[4], y = it.transform[5];
     let b = buckets.find(bk => Math.abs(bk.y - y) <= 3);
     if(!b){ b = {y, items:[]}; buckets.push(b); }
-    b.items.push({x, s: it.str});
+    b.items.push({x, w: it.width || 0, s: it.str});
   });
   buckets.sort((a,b) => b.y - a.y);
-  return buckets.map(b => b.items.sort((a,b)=>a.x-b.x).map(o=>o.s).join(" ").replace(/\s+/g," ").trim());
+  return buckets.map(b => {
+    const its = b.items.sort((p,q) => p.x - q.x);
+    let out = "";
+    for(let i=0;i<its.length;i++){
+      if(i>0){ const prev = its[i-1]; if(its[i].x - (prev.x + prev.w) > 0.8) out += " "; }
+      out += its[i].s;
+    }
+    return out.replace(/\s+/g," ").trim();
+  });
 }
 const flatten = lines => lines.join(" ");
 const grabFrom = (flat, re) => { const m = flat.match(re); return m ? m[1].trim() : ""; };
